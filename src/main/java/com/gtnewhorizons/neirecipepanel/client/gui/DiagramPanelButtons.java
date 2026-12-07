@@ -3,7 +3,6 @@ package com.gtnewhorizons.neirecipepanel.client.gui;
 import java.awt.Point;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +19,7 @@ import com.gtnewhorizons.neirecipepanel.NEIRecipePanelsMod;
 import com.gtnewhorizons.neirecipepanel.client.recipe.DiagramHandlers;
 
 import codechicken.lib.vec.Rectangle4i;
+import codechicken.nei.Widget;
 import codechicken.nei.guihook.IContainerDrawHandler;
 import codechicken.nei.guihook.IContainerInputHandler;
 import codechicken.nei.guihook.IContainerTooltipHandler;
@@ -28,6 +28,7 @@ import codechicken.nei.recipe.GuiRecipeTab;
 import codechicken.nei.recipe.HandlerInfo;
 import codechicken.nei.recipe.IRecipeHandler;
 import codechicken.nei.recipe.RecipeHandlerRef;
+import codechicken.nei.recipe.widget.RecipeWidget;
 import codechicken.nei.scroll.ScrollContainer;
 import cpw.mods.fml.relauncher.ReflectionHelper;
 
@@ -39,16 +40,19 @@ public final class DiagramPanelButtons
     implements IContainerDrawHandler, IContainerInputHandler, IContainerTooltipHandler {
 
     private static final int SIZE = 12;
+    private static final int NEI_BUTTON_GAP = 2;
+    private static final int NEI_BUTTON_BOTTOM_OFFSET = 6;
     private static final Field GUI_LEFT = ReflectionHelper.findField(GuiContainer.class, "guiLeft", "field_147003_i");
     private static final Field GUI_TOP = ReflectionHelper.findField(GuiContainer.class, "guiTop", "field_147009_r");
     private static final Field X_SIZE = ReflectionHelper.findField(GuiContainer.class, "xSize", "field_146999_f");
     private static final Field Y_SIZE = ReflectionHelper.findField(GuiContainer.class, "ySize", "field_147000_g");
-    private static final Field CONTAINER = findContainer();
+    private static final Field CONTAINER = findField(GuiRecipe.class, "container");
+    private static final Field SPACE_RIGHT = findField(RecipeWidget.class, "spaceRight");
 
     // Buttons hold their handler, so only the handler on screen is cached; switching or leaving drops it.
     private IRecipeHandler cachedHandler;
-    private final Map<Integer, Entry> entries = new HashMap<>();
-    private final List<Entry> shown = new ArrayList<>();
+    private final Map<Integer, GuiRecipePanelButton> buttons = new HashMap<>();
+    private final List<GuiRecipePanelButton> shown = new ArrayList<>();
     private boolean warned;
 
     @Override
@@ -56,7 +60,7 @@ public final class DiagramPanelButtons
         shown.clear();
         IRecipeHandler handler = gui instanceof GuiRecipe ? ((GuiRecipe<?>) gui).getHandler() : null;
         if (handler != cachedHandler) {
-            entries.clear();
+            buttons.clear();
             cachedHandler = null;
         }
         if (!DiagramHandlers.isDiagram(handler)) return;
@@ -65,25 +69,29 @@ public final class DiagramPanelButtons
         try {
             int left = GUI_LEFT.getInt(gui);
             int top = GUI_TOP.getInt(gui);
-            Rectangle4i view = viewport(screen, left, top);
+            Object container = CONTAINER != null ? CONTAINER.get(screen) : null;
+            Rectangle4i view = viewport(screen, container, left, top);
             HandlerInfo info = GuiRecipeTab.getHandlerInfo(handler);
             GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT);
             try {
                 GL11.glDisable(GL11.GL_LIGHTING);
                 GL11.glDisable(GL11.GL_DEPTH_TEST);
                 for (int index : screen.getRecipeIndices()) {
-                    Entry entry = entries.computeIfAbsent(index, i -> create(handler, i, info));
+                    int[] offset = buttonSpot(container, index);
+                    if (offset == null) continue;
+                    GuiRecipePanelButton button = buttons
+                        .computeIfAbsent(index, i -> new GuiRecipePanelButton(RecipeHandlerRef.of(handler, i), 0, 0));
                     Point position = screen.getRecipePosition(index);
-                    int x = left + position.x + entry.x;
-                    int y = top + position.y - info.getYShift() + entry.y;
-                    entry.button.xPosition = x;
-                    entry.button.yPosition = y;
+                    int x = left + position.x + offset[0];
+                    int y = top + position.y - info.getYShift() + offset[1];
+                    button.xPosition = x;
+                    button.yPosition = y;
                     if (x < view.x || y < view.y || x + SIZE > view.x + view.w || y + SIZE > view.y + view.h) continue;
-                    entry.button.update();
-                    if (!entry.button.visible) continue;
+                    button.update();
+                    if (!button.visible) continue;
                     GL11.glColor4f(1, 1, 1, 1);
-                    entry.button.drawButton(Minecraft.getMinecraft(), mouseX, mouseY);
-                    shown.add(entry);
+                    button.drawButton(Minecraft.getMinecraft(), mouseX, mouseY);
+                    shown.add(button);
                 }
             } finally {
                 GL11.glPopAttrib();
@@ -94,27 +102,30 @@ public final class DiagramPanelButtons
         }
     }
 
-    private static Entry create(IRecipeHandler handler, int index, HandlerInfo info) {
-        RecipeHandlerRef ref = RecipeHandlerRef.of(handler, index);
-        int width = Math.max(166, info.getWidth());
-        int recipeHeight = handler.getRecipeHeight(index);
-        int height = (recipeHeight > 0 ? recipeHeight : info.getHeight()) + info.getYShift();
-        int[] spot = GuiRecipeButtonHandler.place(ref, width, height, Collections.emptyList());
-        return new Entry(new GuiRecipePanelButton(ref, 0, 0), spot[0], spot[1]);
+    /** Where NEI would put the button (bottom right of the recipe), or null if not found. */
+    private static int[] buttonSpot(Object container, int index) throws IllegalAccessException {
+        if (!(container instanceof ScrollContainer)) return null;
+        for (Widget widget : ((ScrollContainer) container).getWidgets()) {
+            if (widget instanceof RecipeWidget && ((RecipeWidget) widget).containsRecipeIndex(index)) {
+                int spaceRight = SPACE_RIGHT.getInt(widget);
+                int x = widget.w + Math.min(NEI_BUTTON_GAP, spaceRight - SIZE);
+                int y = widget.h - NEI_BUTTON_BOTTOM_OFFSET - SIZE;
+                return new int[] { x, y };
+            }
+        }
+        return null;
     }
 
     /** NEI's scrolling recipe area, so buttons scrolled out of it aren't drawn over the frame. */
-    private static Rectangle4i viewport(GuiRecipe<?> screen, int left, int top) throws IllegalAccessException {
-        if (CONTAINER != null) {
-            Object container = CONTAINER.get(screen);
-            if (container instanceof ScrollContainer) return ((ScrollContainer) container).boundsInside();
-        }
+    private static Rectangle4i viewport(GuiRecipe<?> screen, Object container, int left, int top)
+        throws IllegalAccessException {
+        if (container instanceof ScrollContainer) return ((ScrollContainer) container).boundsInside();
         return new Rectangle4i(left + 3, top + 32, X_SIZE.getInt(screen) - 6, Y_SIZE.getInt(screen) - 36);
     }
 
-    private static Field findContainer() {
+    private static Field findField(Class<?> owner, String name) {
         try {
-            Field field = GuiRecipe.class.getDeclaredField("container");
+            Field field = owner.getDeclaredField(name);
             field.setAccessible(true);
             return field;
         } catch (ReflectiveOperationException | RuntimeException e) {
@@ -122,26 +133,26 @@ public final class DiagramPanelButtons
         }
     }
 
-    private Entry hovered(int mouseX, int mouseY) {
-        for (Entry entry : shown) if (entry.button.contains(mouseX, mouseY)) return entry;
+    private GuiRecipePanelButton hovered(int mouseX, int mouseY) {
+        for (GuiRecipePanelButton button : shown) if (button.contains(mouseX, mouseY)) return button;
         return null;
     }
 
     @Override
-    public boolean mouseClicked(GuiContainer gui, int mouseX, int mouseY, int button) {
-        Entry entry = button == 0 ? hovered(mouseX, mouseY) : null;
-        if (entry == null || !entry.button.enabled) return false;
+    public boolean mouseClicked(GuiContainer gui, int mouseX, int mouseY, int mouseButton) {
+        GuiRecipePanelButton button = mouseButton == 0 ? hovered(mouseX, mouseY) : null;
+        if (button == null || !button.enabled) return false;
         Minecraft.getMinecraft()
             .getSoundHandler()
             .playSound(PositionedSoundRecord.func_147674_a(new ResourceLocation("gui.button.press"), 1.0F));
-        entry.button.mouseReleased(mouseX, mouseY);
+        button.mouseReleased(mouseX, mouseY);
         return true;
     }
 
     @Override
     public List<String> handleTooltip(GuiContainer gui, int mouseX, int mouseY, List<String> tooltip) {
-        Entry entry = hovered(mouseX, mouseY);
-        return entry == null ? tooltip : entry.button.handleTooltip(tooltip);
+        GuiRecipePanelButton button = hovered(mouseX, mouseY);
+        return button == null ? tooltip : button.handleTooltip(tooltip);
     }
 
     @Override
@@ -185,17 +196,4 @@ public final class DiagramPanelButtons
 
     @Override
     public void onMouseDragged(GuiContainer gui, int mouseX, int mouseY, int button, long heldTime) {}
-
-    private static final class Entry {
-
-        private final GuiRecipePanelButton button;
-        private final int x;
-        private final int y;
-
-        private Entry(GuiRecipePanelButton button, int x, int y) {
-            this.button = button;
-            this.x = x;
-            this.y = y;
-        }
-    }
 }
