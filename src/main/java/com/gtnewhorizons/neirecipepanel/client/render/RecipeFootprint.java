@@ -36,7 +36,7 @@ public final class RecipeFootprint {
             ResolvedRecipe recipe = ResolvedRecipe.live(handler, index);
             if (recipe == null) return null;
             PanelRecipeWidget widget = new PanelRecipeWidget(recipe);
-            widget.setLocation(0, 0);
+            widget.setLocation(0, 0, 0);
             boolean[] drawn = PanelTexture.coverage(side, widget::drawBackground);
             if (drawn == null) return null;
             int yShift = widget.getHandlerInfo()
