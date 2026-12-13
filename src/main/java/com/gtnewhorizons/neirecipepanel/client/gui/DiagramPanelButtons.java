@@ -46,8 +46,8 @@ public final class DiagramPanelButtons
     private static final Field GUI_TOP = ReflectionHelper.findField(GuiContainer.class, "guiTop", "field_147009_r");
     private static final Field X_SIZE = ReflectionHelper.findField(GuiContainer.class, "xSize", "field_146999_f");
     private static final Field Y_SIZE = ReflectionHelper.findField(GuiContainer.class, "ySize", "field_147000_g");
-    private static final Field CONTAINER = findField(GuiRecipe.class, "container");
-    private static final Field SPACE_RIGHT = findField(RecipeWidget.class, "spaceRight");
+    private static final Field CONTAINER = ReflectionHelper.findField(GuiRecipe.class, "container");
+    private static final Field SPACE_RIGHT = ReflectionHelper.findField(RecipeWidget.class, "spaceRight");
 
     // Buttons hold their handler, so only the handler on screen is cached; switching or leaving drops it.
     private IRecipeHandler cachedHandler;
@@ -58,18 +58,18 @@ public final class DiagramPanelButtons
     @Override
     public void renderObjects(GuiContainer gui, int mouseX, int mouseY) {
         shown.clear();
-        IRecipeHandler handler = gui instanceof GuiRecipe ? ((GuiRecipe<?>) gui).getHandler() : null;
+        GuiRecipe<?> screen = gui instanceof GuiRecipe ? (GuiRecipe<?>) gui : null;
+        IRecipeHandler handler = screen != null ? screen.getHandler() : null;
         if (handler != cachedHandler) {
             buttons.clear();
             cachedHandler = null;
         }
         if (!DiagramHandlers.isDiagram(handler)) return;
-        GuiRecipe<?> screen = (GuiRecipe<?>) gui;
         cachedHandler = handler;
         try {
             int left = GUI_LEFT.getInt(gui);
             int top = GUI_TOP.getInt(gui);
-            Object container = CONTAINER != null ? CONTAINER.get(screen) : null;
+            Object container = CONTAINER.get(screen);
             Rectangle4i view = viewport(screen, container, left, top);
             HandlerInfo info = GuiRecipeTab.getHandlerInfo(handler);
             GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT);
@@ -104,9 +104,9 @@ public final class DiagramPanelButtons
 
     /** Where NEI would put the button (bottom right of the recipe), or null if not found. */
     private static int[] buttonSpot(Object container, int index) throws IllegalAccessException {
-        if (!(container instanceof ScrollContainer)) return null;
-        for (Widget widget : ((ScrollContainer) container).getWidgets()) {
-            if (widget instanceof RecipeWidget && ((RecipeWidget) widget).containsRecipeIndex(index)) {
+        if (!(container instanceof ScrollContainer scroll)) return null;
+        for (Widget widget : scroll.getWidgets()) {
+            if (widget instanceof RecipeWidget recipeWidget && recipeWidget.containsRecipeIndex(index)) {
                 int spaceRight = SPACE_RIGHT.getInt(widget);
                 int x = widget.w + Math.min(NEI_BUTTON_GAP, spaceRight - SIZE);
                 int y = widget.h - NEI_BUTTON_BOTTOM_OFFSET - SIZE;
@@ -119,18 +119,8 @@ public final class DiagramPanelButtons
     /** NEI's scrolling recipe area, so buttons scrolled out of it aren't drawn over the frame. */
     private static Rectangle4i viewport(GuiRecipe<?> screen, Object container, int left, int top)
         throws IllegalAccessException {
-        if (container instanceof ScrollContainer) return ((ScrollContainer) container).boundsInside();
+        if (container instanceof ScrollContainer scroll) return scroll.boundsInside();
         return new Rectangle4i(left + 3, top + 32, X_SIZE.getInt(screen) - 6, Y_SIZE.getInt(screen) - 36);
-    }
-
-    private static Field findField(Class<?> owner, String name) {
-        try {
-            Field field = owner.getDeclaredField(name);
-            field.setAccessible(true);
-            return field;
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            return null;
-        }
     }
 
     private GuiRecipePanelButton hovered(int mouseX, int mouseY) {
