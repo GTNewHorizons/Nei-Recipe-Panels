@@ -34,7 +34,6 @@ public final class RecipeAppearance {
             if (recipe == null) return null;
             PanelRecipeWidget widget = new PanelRecipeWidget(recipe);
             widget.setLocation(0, 0);
-            widget.setSpaceRight(0);
             return PanelTexture.pixels(SIDE, () -> widget.draw(-10000, -10000));
         } catch (RuntimeException | LinkageError e) {
             NEIRecipePanelsMod.LOG.debug("Could not render recipe for comparison", e);

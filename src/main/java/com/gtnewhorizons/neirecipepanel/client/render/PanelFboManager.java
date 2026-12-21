@@ -399,7 +399,6 @@ public final class PanelFboManager {
             originX = (side - bodyWidth) / 2 - minX;
             originY = TITLE_HEIGHT + (side - TITLE_HEIGHT - bodyHeight) / 2 - minY;
             widget.setLocation(originX, originY);
-            widget.setSpaceRight(0);
         }
 
         private static int side(int bodyWidth, int bodyHeight) {
@@ -409,7 +408,6 @@ public final class PanelFboManager {
         /** Body-relative bounds of what the handler actually draws, or null if unavailable. */
         private int[] measureDrawnArea() {
             widget.setLocation(MEASURE_PADDING, MEASURE_PADDING);
-            widget.setSpaceRight(0);
             int[] area = PanelTexture.measure(MEASURE_SIDE, widget::drawBackground);
             if (area == null) return null;
             for (int i = 0; i < area.length; i++) area[i] -= MEASURE_PADDING;
